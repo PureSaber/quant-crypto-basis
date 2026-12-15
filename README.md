@@ -45,9 +45,11 @@ qcb-run-fixture --source okx --taker --preflight
 预检不创建策略、撮合器、引擎或账户，不检查策略是否盈利，也不保证双腿成交、保证金或流动性足够。
 正式回放重新验证相同参数和已有输入；加载或回放期间输入内容、修改时间或文件集合发生变化即失败。
 预检成功不锁定未来输入，不验证输出目录可写，不扩展真实市场或L2认证范围。
-完整Studio模板及结果展示将另行验收。
+在 Quant Studio 中将 `quant-crypto-basis` 指向下方独立环境的 Python，选择“Crypto基差离线样例”（`crypto-basis-fixture`）。先检查来源和初始 USDT 金额，再预检。正式回放要求工作树干净，遇到源码身份错误先检查 `git status --short`，保留未提交改动。运行后对照资金费、保证金和净值。
 
 ## 安装与运行
+
+在仓库根目录激活独立环境后执行。锁文件由 Python 3.10 生成。首次可先安装到第二次 `pip check`，再执行上面的 `--preflight` 示例，无需联网下载行情。
 
 依赖在`pyproject.toml`和`requirements.lock`中固定到已发布annotatedtag：QDK`v0.8.1`
 （peeledcommit`8f258f11be8e4d8edddcd41b79b817bd6c925970`）、QExec`v0.5.1`
