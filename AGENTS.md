@@ -22,6 +22,12 @@
 Do not replace these with floating branches or adjacent working-tree dependencies for release
 evidence.
 
+## Studio 与复核
+
+按 README 的锁文件步骤安装，使用 `quant-crypto-basis` 解释器运行 `crypto-basis-fixture`。
+先执行 `qcb-run-fixture --source binance --seed 7 --preflight`，再执行 `python -m pytest -q tests/test_preflight.py tests/test_runner.py tests/test_strategy.py`。
+预检读取两个来源。正式回放还要求 clean HEAD，文档改动也会影响源码状态。报告要注明样例时段和 USDT 单位。
+
 ## Commands
 
 ```bash
