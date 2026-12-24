@@ -43,6 +43,8 @@ def preflight(
         "exit_basis_bps": str(config.exit_basis_bps),
         "minimum_funding_rate": str(config.minimum_funding_rate),
         "passive_limits": config.passive_limits,
+        "max_quote_age_seconds": config.max_quote_age_seconds,
+        "max_leg_skew_seconds": config.max_leg_skew_seconds,
     }
     hashes = {name: state[0] for name, state in prepared.input_state.items()}
     batch = prepared.batch

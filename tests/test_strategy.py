@@ -99,6 +99,24 @@ def test_taker_configuration_generates_market_intents_without_prices() -> None:
     assert all(item.limit_price is None for item in intents)
 
 
+def test_half_tick_rounds_passively_and_stale_quotes_do_not_trade():
+    s = BasisFundingStrategy()
+    ctx = StrategyContext(run_id="run", account_id="account", strategy_id="strategy", seed=7)
+    s.on_event(ctx, _quote("a", BTC_SPOT, 1, "1000.00", "1000.01"))
+    s.on_event(ctx, _quote("b", BTC_PERP, 2, "1020.00", "1020.01"))
+    legs = s.on_event(ctx, _funding("f", 3))
+    assert [leg.limit_price.to_decimal() for leg in legs] == [
+        Decimal("1000.00"),
+        Decimal("1020.01"),
+    ]
+    s.reset()
+    s.on_event(ctx, _quote("a", BTC_SPOT, 1, "1000.00", "1000.01"))
+    s.on_event(ctx, _quote("b", BTC_PERP, 21, "1020.00", "1020.01"))
+    assert not s.on_event(ctx, _funding("f", 22))
+    s.on_event(ctx, _quote("c", BTC_SPOT, 23, "1000.00", "1000.01"))
+    assert not s.on_event(ctx, _funding("g", 28800))
+
+
 def test_config_validation_fails_closed() -> None:
     with pytest.raises(ValidationError, match="different"):
         BasisFundingConfig(perpetual_instrument_id=BTC_SPOT)
