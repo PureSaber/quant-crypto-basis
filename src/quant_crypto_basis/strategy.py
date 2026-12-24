@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal
+from datetime import datetime, timedelta
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 from quant_data_kit import (
     FixedPoint,
@@ -38,6 +39,8 @@ class BasisFundingConfig:
     exit_basis_bps: Decimal = Decimal("25")
     minimum_funding_rate: Decimal = Decimal("0.0001")
     passive_limits: bool = True
+    max_quote_age_seconds: int = 60
+    max_leg_skew_seconds: int = 10
 
     def __post_init__(self) -> None:
         if not self.spot_instrument_id.strip() or not self.perpetual_instrument_id.strip():
@@ -52,6 +55,9 @@ class BasisFundingConfig:
                 raise ValidationError(f"{field_name} must be a finite Decimal")
         if self.entry_basis_bps <= self.exit_basis_bps:
             raise ValidationError("entry_basis_bps must exceed exit_basis_bps")
+        for limit in (self.max_quote_age_seconds, self.max_leg_skew_seconds):
+            if type(limit) is not int or limit <= 0:
+                raise ValidationError("quote age and skew must be positive integer seconds")
         if not isinstance(self.passive_limits, bool):
             raise ValidationError("passive_limits must be boolean")
 
@@ -77,7 +83,8 @@ class BasisFundingStrategy:
         self.reset()
 
     def reset(self) -> None:
-        self._prices: dict[str, FixedPoint] = {}
+        self._prices: dict[str, Decimal] = {}
+        self._stamps: dict[str, datetime] = {}
         self._target_exposure_open = False
         self._pair_audit: list[PairIntentAudit] = []
 
@@ -96,7 +103,10 @@ class BasisFundingStrategy:
             self.config.spot_instrument_id,
             self.config.perpetual_instrument_id,
         }:
-            self._prices[event.instrument_id] = price
+            prior = self._stamps.get(event.instrument_id)
+            if prior is None or event.event_time >= prior:
+                self._prices[event.instrument_id] = price
+                self._stamps[event.instrument_id] = event.event_time
         if not isinstance(event, FundingRateEvent):
             return ()
         if event.instrument_id != self.config.perpetual_instrument_id:
@@ -105,7 +115,15 @@ class BasisFundingStrategy:
         perpetual = self._prices.get(self.config.perpetual_instrument_id)
         if spot is None or perpetual is None:
             return ()
-        basis_bps = (_decimal(perpetual) / _decimal(spot) - Decimal(1)) * Decimal(10_000)
+        times = tuple(self._stamps.values())
+        if (
+            max(times) > event.available_at
+            or event.available_at - min(times)
+            > timedelta(seconds=self.config.max_quote_age_seconds)
+            or max(times) - min(times) > timedelta(seconds=self.config.max_leg_skew_seconds)
+        ):
+            return ()
+        basis_bps = (perpetual / spot - Decimal(1)) * Decimal(10_000)
         funding_rate = Decimal(str(event.rate))
         if not self._target_exposure_open:
             if (
@@ -130,8 +148,8 @@ class BasisFundingStrategy:
         event: FundingRateEvent,
         *,
         closing: bool,
-        spot: FixedPoint,
-        perpetual: FixedPoint,
+        spot: Decimal,
+        perpetual: Decimal,
     ) -> tuple[OrderIntent, OrderIntent]:
         action = "close" if closing else "open"
         order_type = OrderType.LIMIT if self.config.passive_limits else OrderType.MARKET
@@ -145,12 +163,18 @@ class BasisFundingStrategy:
         }
         spot_side = Side.SELL if closing else Side.BUY
         perpetual_side = Side.BUY if closing else Side.SELL
+
+        def passive(price: Decimal, side: Side) -> FixedPoint:
+            # Both spot and perpetual in the certified fixture catalog have tick 0.01.
+            rounding = ROUND_FLOOR if side == Side.BUY else ROUND_CEILING
+            return FixedPoint.from_decimal(price.quantize(Decimal("0.01"), rounding=rounding), 2)
+
         intents = (
             OrderIntent(
                 idempotency_key=f"{context.run_id}:{event.event_id}:{action}:spot",
                 instrument_id=self.config.spot_instrument_id,
                 side=spot_side,
-                limit_price=spot if self.config.passive_limits else None,
+                limit_price=passive(spot, spot_side) if self.config.passive_limits else None,
                 reduce_only=False,
                 **shared,
             ),
@@ -158,7 +182,9 @@ class BasisFundingStrategy:
                 idempotency_key=f"{context.run_id}:{event.event_id}:{action}:perpetual",
                 instrument_id=self.config.perpetual_instrument_id,
                 side=perpetual_side,
-                limit_price=perpetual if self.config.passive_limits else None,
+                limit_price=passive(perpetual, perpetual_side)
+                if self.config.passive_limits
+                else None,
                 reduce_only=closing,
                 **shared,
             ),
@@ -175,10 +201,10 @@ class BasisFundingStrategy:
         return intents
 
     @staticmethod
-    def _event_price(event: MarketEvent) -> FixedPoint | None:
+    def _event_price(event: MarketEvent) -> Decimal | None:
         if isinstance(event, (TradeEvent, MarkPriceEvent)):
-            return event.price
+            return _decimal(event.price)
         if isinstance(event, QuoteEvent):
             midpoint = (_decimal(event.bid_price) + _decimal(event.ask_price)) / 2
-            return FixedPoint.from_decimal(midpoint, event.bid_price.scale)
+            return midpoint
         return None

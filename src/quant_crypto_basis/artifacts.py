@@ -453,6 +453,8 @@ def write_certified_standard_run(
         "exit_basis_bps": str(run.strategy_config.exit_basis_bps),
         "minimum_funding_rate": str(run.strategy_config.minimum_funding_rate),
         "passive_limits": run.strategy_config.passive_limits,
+        "max_quote_age_seconds": run.strategy_config.max_quote_age_seconds,
+        "max_leg_skew_seconds": run.strategy_config.max_leg_skew_seconds,
         "certification_scope": "research-backtest-paper-only",
     }
     catalog_lineage = f"dataset:{CATALOG_DATASET}"
