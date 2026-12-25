@@ -7,6 +7,11 @@
 `quant-crypto-basis`是BTC/ETH现货与USDT线性永续的离线basis/funding研究包。认证范围仅限
 research、backtest和paper-simulation；没有联网采集、live broker、API key、凭据读取或真实订单发送路径。
 
+Binance 和 OKX 样例均含 BTC、ETH。命令行默认交易 BTC 现货和 USDT 线性永续。策略在资金费率事件到达时核对双腿报价，按以下条件生成交易指令。
+
+- 开仓时，永续相对现货升水至少 100 bp，资金费率至少为 0.01%。买入现货并卖空等量永续。
+- 持仓期间，升水降至 25 bp 或以下时平仓。
+
 ## 认证边界
 
 - 数据：只读取仓内脱敏Binance/OKX fixture，通过`quant-data-kit v0.8.1`的标准
